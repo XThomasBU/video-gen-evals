@@ -75,16 +75,12 @@ class HardNegInfoNCE(nn.Module):
                 negatives: torch.Tensor,      # [B, D] or [B, K, D]
                 positive: torch.Tensor = None # optional [B, D]
                 ) -> torch.Tensor:
-        # normalize
-        # a = F.normalize(anchor, dim=-1)
-        # p = a if positive is None else F.normalize(positive, dim=-1)
         a = anchor
         p = a if positive is None else positive
 
         n = negatives
         if n.dim() == 2:        # [B, D] -> [B, 1, D]
             n = n.unsqueeze(1)
-        # n = F.normalize(n, dim=-1)
         if self.detach_neg:
             n = n.detach()
 

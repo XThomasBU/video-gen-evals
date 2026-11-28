@@ -14,7 +14,6 @@ import torch.nn.functional as F
 from collections import defaultdict
 from scipy.stats import spearmanr, pearsonr
 import math
-# import PCA
 from sklearn.decomposition import PCA
 
 SEED = 1337
@@ -300,7 +299,6 @@ class NpzVideoDataset(Dataset):
         for cls in tqdm(sorted([d for d in os.listdir(self.root_dir) if os.path.isdir(os.path.join(self.root_dir, d))]), desc="Scanning dataset", total=len(os.listdir(self.root_dir))):
             if self.filter_classes and (cls in self.filter_classes):
                 cls_dir = os.path.join(self.root_dir, cls)
-                count = 0
                 for f in sorted(os.listdir(cls_dir)):
                     if not f.endswith(".npz"):
                         continue
@@ -316,16 +314,11 @@ class NpzVideoDataset(Dataset):
                         Tlen = pose.shape[0]
                         Dvit = vit.shape[1]
                         items.append(VideoItem(cls=cls, name=f, path=path, length=Tlen, vit_dim=Dvit))
-                        # count += 1
-                        # if count > 10:
-                        #     break  # limit to first 10 videos per class for speed
                     except Exception:
-                        # Skip corrupted entries silently; you can log if desired
                         print(f"Failed for {f}")
                         continue
             if self.filter_classes is None:
                 cls_dir = os.path.join(self.root_dir, cls)
-                count = 0
                 for f in sorted(os.listdir(cls_dir)):
                     if not f.endswith(".npz"):
                         continue
@@ -341,11 +334,8 @@ class NpzVideoDataset(Dataset):
                         Tlen = pose.shape[0]
                         Dvit = vit.shape[1]
                         items.append(VideoItem(cls=cls, name=f, path=path, length=Tlen, vit_dim=Dvit))
-                        # count += 1
-                        # if count > 10:
-                        #     break  # limit to first 10 videos per class for speed
                     except Exception:
-                        # Skip corrupted entries silently; you can log if desired
+                        # skip unreadable files
                         continue
 
         return items
@@ -876,27 +866,6 @@ def make_test_loader(
         pin_memory=(DEVICE == "cuda"),
     )
 
-# def sample_all_windows_npz(
-#     ds: "NpzVideoDataset",
-#     clip_len: int = 32,
-#     stride:   int = 8,
-# ):
-#     """
-#     Return *all* valid (VideoItem, start) windows from the dataset.
-#     No random sampling, no caps — full coverage.
-#     """
-#     out: T.List[T.Tuple["VideoItem", int]] = []
-
-#     for it in tqdm(ds.items, desc="Enumerating all windows", total=len(ds.items)):
-#         max_start = it.length - clip_len
-#         if max_start < 0:
-#             continue
-#         starts = range(0, max_start + 1, stride)
-#         for s in starts:
-#             out.append((it, s))
-
-#     return out
-
 def sample_all_windows_npz(
     ds: "NpzVideoDataset",
     clip_len: int = 32,
@@ -1042,7 +1011,6 @@ def build_train_centroids_subset(model, small_loader, label_dict, device, featur
             if feature_selector is not None:
                 feats = feature_selector.select(feats)
             z, _, _ = model(feats)
-            # z = F.normalize(z, dim=-1)
 
             y = torch.as_tensor([label_dict[c] for c in cls_names], device=device, dtype=torch.long)
             if sums is None:
