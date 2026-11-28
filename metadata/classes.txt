@@ -1,0 +1,10 @@
+BodyWeightSquats
+HulaHoop
+JumpingJack
+PullUps
+PushUps
+Shotput
+SoccerJuggling
+TennisSwing
+ThrowDiscus
+WallPushups

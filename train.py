@@ -13,14 +13,14 @@ os.environ.setdefault("TMPDIR", "/tmp")
 tempfile.tempdir = os.environ["TMPDIR"]
 
 GLOBAL_CONFIG = {
-    "seed": 1337,
+    "seed": int(os.environ.get("SEED", 1337)),
     "use_dataparallel": False,
     "paths": {
-        "mesh_human_data_generated": "generated_meshes",
-        "mesh_human_data_real": "meshes_10classes",
+        "mesh_human_data_generated": os.environ.get("GEN_MESHES", "data/generated_meshes_all"),
+        "mesh_human_data_real": os.environ.get("REAL_MESHES", "data/real_meshes_paper"),
         "human_scores": "TAG_final_human_scores.json",
-        "real_kp_dir": "SAVE_REAL_ONLY_10_minus1",
-        "gen_kp_dir": "generated_kps",
+        "real_kp_dir": "data/real_kps",
+        "gen_kp_dir": "data/generated_kps",
         "real_clip_dir": None,
         "real_dino_dir": None,
         "gen_clip_dir": None,
@@ -160,7 +160,7 @@ class BaseExperiment:
         self.ce = nn.CrossEntropyLoss().to(self.device)
 
         params = list(self.model.parameters())
-        self.optimizer = torch.optim.AdamW(params, lr=cfg["lr"])
+        self.optimizer = torch.optim.AdamW(params, lr=cfg["lr"], weight_decay=cfg.get("weight_decay", 0.01))
 
         train_samples = sample_all_windows_npz(self.train_ds, clip_len=cfg["clip_len"], stride=cfg["stride"])
         self.train_window_ds = WindowDataset(train_samples, clip_len=cfg["clip_len"], stats=self.stats, keypoint_dir=cfg["real_kp"], seed=SEED, clip_dir=cfg.get("real_clip"), dino_dir=cfg.get("real_dino"))
@@ -453,6 +453,12 @@ class BaseExperiment:
                 ckpt = self.save_dir / f"best_eval_epoch{epoch+1:03d}_loss{eval_loss:.4f}.pt"
                 _save_state_dict(self.model, ckpt)
                 print(f"✅ Saved best eval checkpoint (loss: {eval_loss:.4f}) to {ckpt}")
+            # final epoch is always saved (it is the released model); SAVE_EVERY=N adds periodic snapshots
+            save_every = int(os.environ.get("SAVE_EVERY", 0))
+            if epoch + 1 == self.cfg["epochs"] or (save_every and (epoch + 1) % save_every == 0):
+                snap = self.save_dir / f"epoch{epoch+1:03d}.pt"
+                _save_state_dict(self.model, snap)
+                print(f"Saved epoch checkpoint to {snap}")
             
             # Log centroid distances (for monitoring only)
             avg_distance, class_distances = self.evaluate_test_set_centroid_distance(epoch, centroids_sub)
@@ -470,12 +476,18 @@ class Exp_TCL_Hard_V2Plus(BaseExperiment):
     def __init__(self):
         cfg = dict(
             dataset_dir=GLOBAL_CONFIG["paths"]["mesh_human_data_real"],
-            batch_size=2048, latent_dim=128, epochs=30, clip_len=32, stride=8, P=10, K=24,
+            batch_size=2048, latent_dim=128,
+            epochs=int(os.environ.get("EPOCHS", 90)),
+            clip_len=32,
+            stride=int(os.environ.get("STRIDE", 24)),  # 32-frame windows, 8-frame overlap (paper)
+            P=10, K=24,
+            weight_decay=float(os.environ.get("WEIGHT_DECAY", 1e-4)),
             total_windows_per_epoch=16384, windows_per_video=8, lr=3e-4, device="cuda",
-            name="HumanActionScorer",
+            name=os.environ.get("RUN_NAME", "HumanActionScorer"),
             filter_classes=["JumpingJack", "PullUps", "PushUps", "HulaHoop", "WallPushups",
                             "Shotput", "SoccerJuggling", "TennisSwing", "ThrowDiscus", "BodyWeightSquats"],
             model_kwargs={}, data_parallel=GLOBAL_CONFIG["use_dataparallel"],
+            num_workers=8,  # parallel npz loading; dataset items are deterministic so results are unchanged
             real_kp=GLOBAL_CONFIG["paths"]["real_kp_dir"],
         )
         self.model = HumanActionScorer

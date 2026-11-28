@@ -1,0 +1,27 @@
+# Environment for TokenHMR mesh extraction, training, evaluation and scoring (Python 3.10).
+# Install torch first:
+#   pip install torch==2.1.0 torchvision==0.16.0 --index-url https://download.pytorch.org/whl/cu118
+# then:  pip install -r envs/requirements-tag.txt
+# torch 2.1 + cu118 has no kernels for Blackwell GPUs (sm_120); use Ampere/Ada/Hopper.
+numpy==1.23.5            # chumpy (used to read the SMPL .pkl) breaks on numpy>=1.24
+scipy==1.13.1
+opencv-python==4.11.0.86
+einops==0.8.1
+tqdm
+smplx==0.1.28
+chumpy==0.70
+pyrender==0.1.45         # headless: export PYOPENGL_PLATFORM=egl
+trimesh
+timm==1.0.19
+pytorch-lightning==2.5.2
+yacs
+hydra-core==1.3.2
+omegaconf==2.3.0
+scikit-image
+webdataset
+dill
+pandas
+transformers==4.44.0
+huggingface-hub>=0.23.2,<1.0   # transformers 4.44 refuses huggingface-hub 1.x
+gdown>=5.2               # scripts/download_model.py (Google Drive)
+detectron2 @ git+https://github.com/facebookresearch/detectron2.git@v0.6

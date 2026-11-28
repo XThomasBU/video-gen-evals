@@ -1,32 +1,37 @@
-generated_meshes/*
-TokenHMR/*
-DWPose-onnx/*
-UCF101_MESHES_LOGGING/*
+# External code (cloned by scripts/setup_external.sh)
+TokenHMR/
+DWPose-onnx/
+
+# Data, features and outputs (created by scripts/ and jobs/)
+data/
+SAVE/
+release/
+logs/
+tag_work/
+tag_scores.json
+video_scores.json
+UCF101_MESHES_LOGGING/
+
+# Environments / caches
+.venv*/
+__pycache__/
+*.pyc
+
+# Large or binary files
 *.mp4
-*.png
-*.jpg
-*.jpeg
-*.gif
-*.bmp
-*.tiff
-*.webp
-*.ico
-*.svg
-*.pdf
-*.docx
-*.doc
+*.avi
 *.npy
 *.npz
 *.pt
 *.pth
 *.pkl
-*.csv
-*.txt
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.pdf
 *.log
-*.log.gz
-*.log.bz2
-*.log.xz
 
-# Allow README assets
+# README figures
 !assets/
 !assets/**

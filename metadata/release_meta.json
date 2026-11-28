@@ -1,0 +1,13 @@
+{
+ "checkpoint": "epoch 90 (final; no checkpoint selection on human scores)",
+ "train_config": {
+  "epochs": 90,
+  "clip_len": 32,
+  "stride": 24,
+  "lr": 0.0003,
+  "weight_decay": 0.0001,
+  "P": 10,
+  "K": 24,
+  "loss": "TCL supervised contrastive + 10 x hard negatives (shuffle, reverse, static)"
+ }
+}

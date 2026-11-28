@@ -43,12 +43,19 @@ class TokenHMRMeshGenerator:
         self.config = config
         self.config.update(self._config)
         
-        model, model_cfg = load_tokenhmr(
-            checkpoint_path=self.config["checkpoint"],
-            model_cfg=self.config["model_config"],
-            is_train_state=False,
-            is_demo=True,
-        )
+        # model_config.yaml uses paths relative to the TokenHMR root (data/body_models, ...);
+        # resolve them there regardless of the caller's working directory.
+        prev_cwd = os.getcwd()
+        os.chdir(base_dir)
+        try:
+            model, model_cfg = load_tokenhmr(
+                checkpoint_path=self.config["checkpoint"],
+                model_cfg=self.config["model_config"],
+                is_train_state=False,
+                is_demo=True,
+            )
+        finally:
+            os.chdir(prev_cwd)
 
         device = torch.device("cuda") if torch.cuda.is_available() else torch.device("cpu")
         model = model.to(device)
@@ -87,6 +94,39 @@ class TokenHMRMeshGenerator:
             if len(boxes) != 1:
                 return False
         return True
+
+    def process_video_keep_all(self, frames, score_thresh=0.5):
+        """Never rejects a video. Per frame: count persons (score > thresh) and run TokenHMR on the
+        most confident one; frames with no person are skipped. Returns (mesh_info, n_persons[T])
+        so single-person filtering can be decided afterwards from n_persons."""
+        n_persons = np.zeros(len(frames), dtype=np.int16)
+        all_boxes, valid_frames = [], []
+        for idx, f in enumerate(frames):
+            inst = self.det2_predictor(f)["instances"]
+            keep = (inst.pred_classes == 0) & (inst.scores > score_thresh)
+            boxes = inst.pred_boxes.tensor[keep].cpu().numpy()
+            scores = inst.scores[keep].cpu().numpy()
+            n_persons[idx] = len(boxes)
+            if len(boxes) == 0:
+                continue
+            all_boxes.append(boxes[[int(scores.argmax())]])
+            valid_frames.append((idx, f))
+        if not valid_frames:
+            return {}, n_persons
+        mesh_info = {}
+        results, order = [], []
+        with torch.no_grad():
+            for (fidx, img), box in zip(valid_frames, all_boxes):
+                ds = ViTDetDataset(self.model_cfg, img_cv2=img, boxes=box)
+                order.append(fidx)
+                results.append(ds[0])
+            loader = torch.utils.data.DataLoader(results, batch_size=8, shuffle=False, num_workers=0)
+            outs = [self.model(recursive_to(b, self.device)) for b in loader]
+        cat = lambda k: torch.cat([o['pred_smpl_params'][k] for o in outs], 0).detach().cpu().numpy()
+        poses, betas, gori, vit = cat('body_pose'), cat('betas'), cat('global_orient'), cat('token_out')
+        for i, fidx in enumerate(order):
+            mesh_info[fidx] = {"pose": poses[i], "betas": betas[i], "global_orient": gori[i], "vit": vit[i]}
+        return mesh_info, n_persons
 
     def process_video(self, frames):
         """

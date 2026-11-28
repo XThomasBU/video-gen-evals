@@ -80,90 +80,125 @@ Despite rapid advances in video generative models, robust metrics for evaluating
   <sub><b>Metrics.</b> Action Consistency measures distance to the real-action embedding centroid; Temporal Coherence measures smoothness of per-frame embedding trajectories.</sub>
 </p>
 
-## Quick Start
+## Scoring videos with the released model
 
-### 1. Setup Dependencies
+Two scores per video, both distances where **lower is better**:
+
+| Score | Measures | Needs the action class |
+|---|---|---|
+| `ac` — Action Consistency (S_cons) | distance of the video's embedding to the real-action centroid of its class | yes |
+| `tc` — Temporal Coherence (S_temp) | mean distance between consecutive per-frame embeddings | no |
+
+Supported actions (the 10 UCF101 training classes): BodyWeightSquats, HulaHoop, JumpingJack, PullUps, PushUps, Shotput, SoccerJuggling, TennisSwing, ThrowDiscus, WallPushups.
+
+The scoring bundle `tag_scorer.pt` (129 MB) contains the model, the feature-normalisation statistics and the class centroids, so scoring needs no training data. Download it from Google Drive into `release/` (the script checks the SHA-256):
 
 ```bash
-# Clone TokenHMR
-git clone https://github.com/saidwivedi/TokenHMR.git
-cd TokenHMR
-# Download TokenHMR models and requirements per their instructions
-
-# Clone DWpose
-git clone https://github.com/IDEA-Research/DWPose.git
-# Download DWpose models and requirements per their instructions
+python scripts/download_model.py
 ```
 
-**Required modifications** (apply after cloning):
+You can also build it yourself with `export_model.py` (see [Reproducing the paper](#reproducing-the-paper)). You still need the two feature extractors, TokenHMR for meshes and DWPose for keypoints; see [Setup](#setup).
 
-1. **TokenHMR**:
-    - Add `modifications/mesh_generator.py` to `TokenHMR/tokenhmr/mesh_generator.py`
-    - Update `TokenHMR/tokenhmr/lib/models/heads/token_head.py` — modify `SMPLTokenDecoderHead` as shown in `modifications/token_head.py`
+```bash
+# one action for every video in a folder
+python score.py my_videos/ --action PushUps --bundle release/tag_scorer.pt
 
-2. **DWpose**:
-   - Update `DWPose/ControlNet-v1-1-nightly/annotator/process_video.py` as shown in `modifications/process_video.py`
-   - Update `DWPose/ControlNet-v1-1-nightly/annotator/dwpose/__init__.py` as shown in `modifications/dwpose_init.py`
+# mixed actions: inferred from file names (e.g. "gen_PushUps_03.mp4"), or given in a CSV (video,action)
+python score.py my_videos/ --actions_csv actions.csv --bundle release/tag_scorer.pt \
+    --dwpose_python /path/to/dwpose-env/bin/python
+```
 
-### 2. Extract Meshes
+Output (`tag_scores.json`):
 
-Update in `extract_mesh.py`:
+```json
+{"gen_PushUps_03": {"action": "PushUps", "ac": 0.41, "tc": 0.11, "n_windows": 4}}
+```
+
+From Python, on features you already extracted:
+
 ```python
-DIR = "PATH_TO_VIDEOS"
+from tag_scorer import TAGScorer
+scorer = TAGScorer.from_file("release/tag_scorer.pt")
+scores = scorer.score_files([("gen_PushUps_03", "PushUps", "meshes/gen_PushUps_03.npz", "kps/")])
 ```
+
+`kps/` must contain `gen_PushUps_03/keypoints.npy`. Meshes come from `extract_mesh.py --keep_all`, keypoints from DWPose's `annotator/process_video.py`, both in this repo.
+
+## Setup
+
+**Environments.** Two Python 3.10 environments are needed, because DWPose's onnxruntime-gpu needs CUDA 12 / cuDNN 9 while TokenHMR uses torch 2.1 + CUDA 11.8.
 
 ```bash
-python extract_mesh.py
+# TAG env: TokenHMR, training, evaluation, scoring
+pip install torch==2.1.0 torchvision==0.16.0 --index-url https://download.pytorch.org/whl/cu118
+pip install -r envs/requirements-tag.txt
+# DWPose env
+pip install -r envs/requirements-dwpose.txt     # then set LD_LIBRARY_PATH as described in the file
 ```
 
-### 3. Extract Keypoints
+Watch out for:
+- `numpy==1.23.5` is required, because `chumpy` (used to load SMPL) fails on newer numpy.
+- `huggingface-hub` must stay below 1.0 for `transformers` 4.44.
+- torch 2.1 has no kernels for Blackwell GPUs.
+- Set `PYOPENGL_PLATFORM=egl` on headless machines.
 
-Update in `DWPose-onnx/ControlNet-v1-1-nightly/annotator/process_video.py`:
-```python
-VID_DIR = "PATH_TO_VIDEOS"
-POSE_SAVE_PATH = "PATH_TO_SAVE_KEYPOINTS"
-```
+**External code and weights:**
 
 ```bash
-cd DWPose-onnx/ControlNet-v1-1-nightly/annotator
-python process_video.py
+bash scripts/setup_external.sh     # clones TokenHMR + DWPose, applies modifications/, downloads DWPose weights
+cd TokenHMR && bash fetch_demo_data.sh   # TokenHMR + SMPL weights: needs a free account at tokenhmr.is.tue.mpg.de
 ```
 
-### 4. Configure Paths
-
-Edit `GLOBAL_CONFIG` in `train.py`:
-```python
-"paths": {
-    "mesh_human_data_real": "/path/to/real_meshes",
-    "mesh_human_data_generated": "/path/to/generated_meshes",
-    "real_kp_dir": "/path/to/real_keypoints",
-    "gen_kp_dir": "/path/to/generated_keypoints",
-}
-```
-
-## Training
+## Reproducing the paper
 
 ```bash
-python train.py
+PY=/path/to/tag-env/bin/python DWPOSE_PY=/path/to/dwpose-env/bin/python bash scripts/reproduce.sh
 ```
 
-## Evaluation
+`scripts/reproduce.sh` runs every step sequentially on one GPU. On an SGE cluster, `jobs/*.sh` run the same steps as parallel array jobs; adjust the `-P` project and GPU lines for your cluster. The steps:
 
-Update paths in `eval.py`:
-```python
-generated_meshes_dir = "/path/to/generated_meshes"
-real_meshes_dir = "/path/to/real_meshes"          # used to build AC centroids
-model_path = "/path/to/model.pt"
-keypoint_dir = "/path/to/generated_keypoints"
-real_kp_dir = "/path/to/real_keypoints"
-human_scores_path = "/path/to/human_scores.json"  # optional, for Spearman correlation
-```
+1. **Data** (`scripts/download_data.sh`):
+   - Downloads UCF101 and keeps the 10 classes (1,279 videos).
+   - Downloads [TAG-Bench](https://huggingface.co/datasets/dghadiya/TAG-Bench-Video).
+   - Links the 300 human-rated videos under their human-score names (`metadata/tagbench_human_scored_videos.csv`), so every score lines up with its rating.
+2. **Keypoints:** DWPose for every video.
+3. **Meshes:**
+   - `extract_mesh.py --keep_all` runs TokenHMR on the most confident person in every frame and stores per-frame person counts.
+   - No video is dropped, so all 300 benchmark videos get scores.
+4. **Training set** (`scripts/build_real_subset.py --max_multi_frac 0.3`):
+   - Drops real videos with more than one person in over 30% of frames, which reproduces the paper's 930 of 1,279.
+   - Drops the UCF clips whose first frame seeded TAG-Bench (`metadata/tagbench_seed_clips.json`), leaving 837.
+5. **Training:** `train.py` with the paper settings as defaults; the final epoch is the released checkpoint:
+   - 32-frame windows with an 8-frame overlap (stride 24)
+   - 90 epochs, AdamW with lr 3e-4 and weight decay 1e-4
+   - supervised contrastive loss plus hard negatives (λ = 10)
+   - Every default can be overridden through environment variables (`EPOCHS`, `STRIDE`, `SEED`, `REAL_MESHES`, ...).
+6. **Evaluation:**
+   - `eval.py` computes Spearman correlation with `TAG_final_human_scores.json`, using exact name matches only.
+   - `export_model.py` writes the scoring bundle.
+   - `tests/test_bundle_matches_eval.py` checks that the bundle reproduces `eval.py`'s scores exactly.
 
-```bash
-python eval.py
-```
+### Results on TAG-Bench (Spearman ρ with human scores, 300 videos)
 
-This loads a trained checkpoint, builds real-action centroids, scores generated videos for both AC and TC, writes results to `video_scores.json` (`{"video_id": {"ac": ..., "tc": ...}}`), and — if human scores are provided — reports Spearman correlation for AC and TC.
+| Model | S_cons vs human AC | S_temp vs human TC | S_cons vs human TC | S_temp vs human AC |
+|---|---|---|---|---|
+| TAG (paper, Table 1) | 0.61 | 0.64 | 0.45 | 0.53 |
+
+The released checkpoint was trained with the defaults of `scripts/reproduce.sh` (90 epochs, final epoch used). `python tools/summarize_runs.py SAVE/<run>` prints these correlations for any training run.
+
+## Repository layout
+
+| Path | Purpose |
+|---|---|
+| `score.py`, `tag_scorer.py` | scoring CLI and library (bundle loading, AC/TC) |
+| `train.py`, `model.py`, `losses.py`, `utils.py` | training |
+| `eval.py`, `tools/correlation.py` | scoring a checkpoint against human ratings |
+| `export_model.py` | checkpoint → self-contained `tag_scorer.pt` |
+| `extract_mesh.py`, `modifications/` | TokenHMR mesh extraction and the patches applied to TokenHMR / DWPose |
+| `scripts/` | setup, data download, staging, training-set construction, full reproduction |
+| `jobs/` | SGE array-job versions of the pipeline steps |
+| `metadata/` | class list, human-score-name ↔ TAG-Bench file map, TAG-Bench seed clips |
+| `envs/` | pinned requirements for the two environments |
 
 ## Citation
 

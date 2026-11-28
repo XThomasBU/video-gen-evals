@@ -22,7 +22,7 @@ def mesh_info_to_arrays(mesh_info: dict):
     frames = np.asarray(frame_ids, dtype=np.int32)
     return pose, betas, gori, vit, frames
 
-def save_video_npz(video_id: str, mesh_info: dict, out_root="meshes_npz", meta=None) -> str:
+def save_video_npz(video_id: str, mesh_info: dict, out_root="meshes_npz", meta=None, extra=None) -> str:
     """
     Saves one lossless .npz per video with arrays + small JSON meta.
     Returns output path.
@@ -39,7 +39,8 @@ def save_video_npz(video_id: str, mesh_info: dict, out_root="meshes_npz", meta=N
         global_orient=gori,
         vit=vit,
         frame_idx=frames,
-        meta=meta_s
+        meta=meta_s,
+        **(extra or {})
     )
     return str(out_path)
 
@@ -109,24 +110,18 @@ def parse_args():
         default=None,
         help="Optional: only process this action (directory name). If not set, process all actions."
     )
+    parser.add_argument("--input_dir", type=str, default="data/UCF101",
+                        help="Directory of <action>/<video> files.")
+    parser.add_argument("--out_root", type=str, default="real_meshes",
+                        help="Where per-video .npz meshes are written (<out_root>/<action>/<video>.npz).")
+    parser.add_argument("--log_dir", type=str, default="UCF101_MESHES_LOGGING",
+                        help="Where single/not_single/error logs and extracted frames go.")
+    parser.add_argument("--keep_all", action="store_true",
+                        help="Never reject: mesh the most confident person per frame and store per-frame "
+                             "person counts (n_persons) so single-person filtering can be applied afterwards.")
     return parser.parse_args()
 
 
-def load_json(path):
-    if os.path.exists(path):
-        with open(path, "r") as f:
-            return json.load(f)
-    return {}
-
-BASE = "UCF101_MESHES_LOGGING"
-SINGLE_DIR = os.path.join(BASE, "single")
-NOT_DIR    = os.path.join(BASE, "not_single")
-ERR_DIR    = os.path.join(BASE, "errors")
-FRAMES_DIR = os.path.join(BASE, "frames")
-Path(SINGLE_DIR).mkdir(parents=True, exist_ok=True)
-Path(NOT_DIR).mkdir(parents=True, exist_ok=True)
-Path(ERR_DIR).mkdir(parents=True, exist_ok=True)
-Path(FRAMES_DIR).mkdir(parents=True, exist_ok=True)
 
 def load_list(path):
     if os.path.exists(path):
@@ -150,15 +145,16 @@ def save_json(path, data):
 def main():
     args = parse_args()
 
-    DIR = "data/UCF101"
-    OUTPUT_JSON_SINGLE = "UCF101_single_person_videos.json"
-    OUTPUT_JSON_NOT = "UCF101_not_single_videos.json"
-    OUTPUT_JSON_ERRS = "UCF101_errors.json"
+    DIR = args.input_dir
+    BASE = args.log_dir
+    SINGLE_DIR = os.path.join(BASE, "single")
+    NOT_DIR    = os.path.join(BASE, "not_single")
+    ERR_DIR    = os.path.join(BASE, "errors")
+    FRAMES_DIR = os.path.join(BASE, "frames")
+    for d in (SINGLE_DIR, NOT_DIR, ERR_DIR, FRAMES_DIR):
+        Path(d).mkdir(parents=True, exist_ok=True)
     BGR2RGB = False
 
-    single_person_dict = load_json(OUTPUT_JSON_SINGLE)
-    not_single_dict = load_json(OUTPUT_JSON_NOT)
-    errors_dict = load_json(OUTPUT_JSON_ERRS)
 
     mesh_generator = TokenHMRMeshGenerator(
         config={"side_view": True, "save_mesh": False, "full_frame": True}
@@ -176,7 +172,7 @@ def main():
     for action in actions:
         action_dir = os.path.join(DIR, action)
         videos = sorted([f for f in os.listdir(action_dir) 
-                        if f.lower().endswith((".mp4", ".avi", ".mkv"))])
+                        if f.lower().endswith((".mp4", ".avi", ".mkv", ".mov", ".webm"))])
 
         single_path = os.path.join(SINGLE_DIR, f"{action}.json")
         not_path    = os.path.join(NOT_DIR,    f"{action}.json")
@@ -189,6 +185,7 @@ def main():
         processed = set(singles) | set(nots) 
 
         for video in tqdm(videos, desc=f"Processing action '{action}'", total=len(videos)):
+            frames = None
             if video in processed:
                 print(f"[SKIP] {action}/{video} (already processed)")
                 continue
@@ -208,7 +205,12 @@ def main():
                     image_paths = extract_frames_to_images(video_path, frames_output_dir, convert_bgr2rgb=BGR2RGB)
                     frames = load_frames_from_images(image_paths, convert_bgr2rgb=BGR2RGB)
                 
-                mesh_info = mesh_generator.process_video(frames=frames)
+                extra = None
+                if args.keep_all:
+                    mesh_info, n_persons = mesh_generator.process_video_keep_all(frames)
+                    extra = {"n_persons": n_persons}
+                else:
+                    mesh_info = mesh_generator.process_video(frames=frames)
 
                 if mesh_info:
                     video_id = os.path.join(action, video_stem)
@@ -217,7 +219,7 @@ def main():
                         "video": video,
                         "source_path": video_path,
                     }
-                    out_path = save_video_npz(video_id, mesh_info, out_root="real_meshes", meta=meta)
+                    out_path = save_video_npz(video_id, mesh_info, out_root=args.out_root, meta=meta, extra=extra)
                     is_single = True
                 else:
                     is_single = False
@@ -238,7 +240,7 @@ def main():
             finally:
                 del frames
 
-    print(f"[DONE] Finished.\n  Singles: {OUTPUT_JSON_SINGLE}\n  Not singles: {OUTPUT_JSON_NOT}\n  Errors: {OUTPUT_JSON_ERRS}")
+    print(f"[DONE] Finished. Per-action logs (single / not_single / errors) in {BASE}")
 
 
 if __name__ == "__main__":

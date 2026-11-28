@@ -24,6 +24,37 @@ USE_DP = (DEVICE == "cuda") and (NGPUS > 1)
 PRIMARY_DEVICE = torch.device("cuda:0" if DEVICE == "cuda" else "cpu")
 g = torch.Generator(); g.manual_seed(SEED)
 
+
+VIDEO_FILE_EXTS = (".mp4", ".avi", ".mkv", ".mov", ".webm")   # inputs accepted by the extractors
+_VIDEO_EXTS = VIDEO_FILE_EXTS + (".npz",)
+
+
+def strip_video_ext(name: str) -> str:
+    """Basename without a known video/mesh extension.
+    Unlike os.path.splitext this keeps dots inside names, e.g. 'Wan2.2_PushUps_01_g01_c01'
+    (splitext would return 'Wan2')."""
+    base = os.path.basename(name)
+    for ext in _VIDEO_EXTS:
+        if base.lower().endswith(ext):
+            return base[: -len(ext)]
+    return base
+
+
+def resolve_feature_path(root: str, cls_name: str, vid_stem: str, fname: str) -> str:
+    """Per-video feature file under either layout: <root>/<vid>/<fname> (flat, used for generated
+    videos) or <root>/<cls>/<vid>/<fname> (per-class, used for real videos). Whichever exists wins;
+    replaces the old heuristic of checking whether the folder name contained 'generated_kps'."""
+    flat = os.path.join(root, vid_stem, fname)
+    return flat if os.path.exists(flat) else os.path.join(root, cls_name, vid_stem, fname)
+
+
+def match_action_class(name: str, classes: T.Iterable[str]) -> T.Optional[str]:
+    """Case-insensitive class lookup in a file name; the longest match wins so that
+    'WallPushups' is not read as 'PushUps' and 'Tennisswing' maps to 'TennisSwing'."""
+    low = name.lower()
+    hits = [c for c in classes if c.lower() in low]
+    return max(hits, key=len) if hits else None
+
 def seed_worker(worker_id: int):
     worker_seed = (torch.initial_seed() + worker_id) % 2**32
     np.random.seed(worker_seed)
@@ -408,10 +439,7 @@ class WindowDataset(Dataset):
         
         keypoints_raw = None
         if self.keypoint_dir is not None:
-            if "SAVE_GEN" in self.keypoint_dir or "SAVE_NEW" in self.keypoint_dir or "generated_kps" in self.keypoint_dir:
-                kp_path = os.path.join(self.keypoint_dir, vid_stem, "keypoints.npy")
-            else:
-                kp_path = os.path.join(self.keypoint_dir, cls_name, vid_stem, "keypoints.npy")
+            kp_path = resolve_feature_path(self.keypoint_dir, cls_name, vid_stem, "keypoints.npy")
 
             if not os.path.exists(kp_path):
                 raise FileNotFoundError(f"Expected keypoints at '{kp_path}' for video '{vid_stem}' but file does not exist.")
@@ -426,10 +454,7 @@ class WindowDataset(Dataset):
         clip_raw = None
         if self.clip_dir is not None:
             try:
-                if "SAVE_GEN" in str(self.keypoint_dir) or "SAVE_NEW" in str(self.keypoint_dir) or "generated_kps" in str(self.keypoint_dir):
-                    clip_path = os.path.join(self.clip_dir, vid_stem, "clip_embeddings.npz")
-                else:
-                    clip_path = os.path.join(self.clip_dir, cls_name, vid_stem, "clip_embeddings.npz")
+                clip_path = resolve_feature_path(self.clip_dir, cls_name, vid_stem, "clip_embeddings.npz")
                 if os.path.exists(clip_path):
                     clip_np = np.load(clip_path)["embeddings"]
                     clip_w = self._slice_or_pad(clip_np, start, self.clip_len)
@@ -440,10 +465,7 @@ class WindowDataset(Dataset):
         dino_raw = None
         if self.dino_dir is not None:
             try:
-                if "SAVE_GEN" in str(self.keypoint_dir) or "SAVE_NEW" in str(self.keypoint_dir) or "generated_kps" in str(self.keypoint_dir):
-                    dino_path = os.path.join(self.dino_dir, vid_stem, "dino_embeddings.npz")
-                else:
-                    dino_path = os.path.join(self.dino_dir, cls_name, vid_stem, "dino_embeddings.npz")
+                dino_path = resolve_feature_path(self.dino_dir, cls_name, vid_stem, "dino_embeddings.npz")
                 if os.path.exists(dino_path):
                     dino_np = np.load(dino_path)["embeddings"]
                     dino_w = self._slice_or_pad(dino_np, start, self.clip_len)
@@ -667,10 +689,7 @@ def compute_stats_from_npz(train_items: T.List[VideoItem], keypoint_dir: str, cl
         keypoints_raw = None
         if keypoint_dir is not None:
             try:
-                if "SAVE_GEN" in keypoint_dir or "SAVE_NEW" in keypoint_dir or "generated_kps" in keypoint_dir:
-                    kp_path = os.path.join(keypoint_dir, vid_stem, "keypoints.npy")
-                else:
-                    kp_path = os.path.join(keypoint_dir, cls_name, vid_stem, "keypoints.npy")
+                kp_path = resolve_feature_path(keypoint_dir, cls_name, vid_stem, "keypoints.npy")
                 if os.path.exists(kp_path):
                     kp_np = np.load(kp_path)
                     keypoints_raw = kp_np
@@ -680,10 +699,7 @@ def compute_stats_from_npz(train_items: T.List[VideoItem], keypoint_dir: str, cl
         clip_raw = None
         if clip_dir is not None:
             try:
-                if "SAVE_GEN" in str(keypoint_dir) or "SAVE_NEW" in str(keypoint_dir) or "generated_kps" in str(keypoint_dir):
-                    clip_path = os.path.join(clip_dir, vid_stem, "clip_embeddings.npz")
-                else:
-                    clip_path = os.path.join(clip_dir, cls_name, vid_stem, "clip_embeddings.npz")
+                clip_path = resolve_feature_path(clip_dir, cls_name, vid_stem, "clip_embeddings.npz")
                 if os.path.exists(clip_path):
                     clip_np = np.load(clip_path)["embeddings"]
                     clip_raw = clip_np
@@ -693,10 +709,7 @@ def compute_stats_from_npz(train_items: T.List[VideoItem], keypoint_dir: str, cl
         dino_raw = None
         if dino_dir is not None:
             try:
-                if "SAVE_GEN" in str(keypoint_dir) or "SAVE_NEW" in str(keypoint_dir) or "generated_kps" in str(keypoint_dir):
-                    dino_path = os.path.join(dino_dir, vid_stem, "dino_embeddings.npz")
-                else:
-                    dino_path = os.path.join(dino_dir, cls_name, vid_stem, "dino_embeddings.npz")
+                dino_path = resolve_feature_path(dino_dir, cls_name, vid_stem, "dino_embeddings.npz")
                 if os.path.exists(dino_path):
                     dino_np = np.load(dino_path)["embeddings"]
                     dino_raw = dino_np
@@ -1066,16 +1079,14 @@ def get_human_corr(
         human_scores = json.load(f)
 
     # --------- Build VideoItems from provided mesh paths ----------
-    def _infer_class_from_name(name: str, known_classes: T.Iterable[str]) -> str:
-        for cls in known_classes:
-            if cls in name:
-                return cls
-        return next(iter(known_classes)) if known_classes else "unknown"
+    def _infer_class_from_name(name: str, known_classes: T.Iterable[str]) -> T.Optional[str]:
+        # No silent default to the first class: an unrecognised name is skipped.
+        return match_action_class(name, known_classes)
 
     items: T.List[VideoItem] = []
     for mesh_path in human_corr_meshes:
         base = os.path.basename(mesh_path)
-        name_noext = os.path.splitext(base)[0]
+        name_noext = strip_video_ext(base)
         try:
             npz = np.load(mesh_path, mmap_mode="r")
             vit = npz["vit"]
@@ -1085,6 +1096,9 @@ def get_human_corr(
             continue
 
         cls_name = _infer_class_from_name(name_noext, label_dict.keys())
+        if cls_name is None:
+            print(f"[human_corr] skipping {base}: no known action class in name")
+            continue
         items.append(VideoItem(cls=cls_name, name=base, path=mesh_path, length=length, vit_dim=vit_dim))
 
     if not items:
@@ -1110,16 +1124,13 @@ def get_human_corr(
     model.eval()
 
     def _norm_name(name: str) -> str:
-        stem = os.path.splitext(os.path.basename(name))[0]
+        stem = strip_video_ext(name)
         stem = stem.replace("_videos_", "_")
         stem = stem.replace("videos_", "")
         stem = stem.replace("_video_", "_")
         return stem
     def _extract_class(name: str) -> T.Optional[str]:
-        for cls in label_dict.keys():
-            if cls in name:
-                return cls
-        return None
+        return match_action_class(name, label_dict.keys())
 
     # --------- Compute both motion and action scores in a single pass ---------
     video_to_scores: T.Dict[str, T.List[float]] = {}
@@ -1168,30 +1179,18 @@ def get_human_corr(
         """Compute correlations between model scores and human scores."""
         model_by_name = {_norm_name(k): v for k, v in model_scores_dict.items()}
 
-        class_scores: T.Dict[str, T.List[float]] = {}
-        for k, v in model_by_name.items():
-            cls = _extract_class(k)
-            if cls is not None:
-                class_scores.setdefault(cls, []).append(v)
-        class_means = {c: float(np.mean(vs)) for c, vs in class_scores.items() if vs}
-
+        # Exact name matches only. Videos without a model score (e.g. dropped by the
+        # single-person filter) are excluded rather than imputed with a class mean,
+        # which would inflate the correlation.
         model_values = []
         human_values = []
 
         for human_key_name, human_data in human_scores.items():
             if human_key not in human_data:
                 continue
-
             human_name_norm = _norm_name(human_key_name)
-            human_cls = _extract_class(human_name_norm)
-
             if human_name_norm in model_by_name:
                 model_values.append(model_by_name[human_name_norm])
-                human_values.append(human_data[human_key])
-                continue
-
-            if human_cls and human_cls in class_means:
-                model_values.append(class_means[human_cls])
                 human_values.append(human_data[human_key])
 
         if len(model_values) < 2:
@@ -1211,6 +1210,7 @@ def get_human_corr(
         return {
             "spearman": float(spearman_corr) if not np.isnan(spearman_corr) else None,
             "pearson": float(pearson_corr) if not np.isnan(pearson_corr) else None,
+            "n": len(model_values),
         }
 
     out_action = compute_correlations(action_scores, "ac")

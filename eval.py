@@ -5,6 +5,8 @@ import os
 from pathlib import Path
 from dataclasses import fields
 from utils import (
+    strip_video_ext,
+    match_action_class,
     ModalityStats, NpzVideoDataset, VideoItem, WindowDataset,
     sample_all_windows_npz, safe_collate, seed_worker, DEVICE,
     compute_stats_from_npz, build_train_centroids_subset, make_test_loader,
@@ -49,18 +51,13 @@ def create_dataset_from_generated_meshes(generated_meshes_dir: str) -> NpzVideoD
     items = []
     generated_meshes_path = Path(generated_meshes_dir)
 
-    for npz_file in tqdm(sorted(generated_meshes_path.glob("*.npz")), desc="Scanning generated_meshes"):
+    for npz_file in tqdm(sorted(generated_meshes_path.rglob("*.npz")), desc="Scanning generated_meshes"):
         try:
             npz = np.load(npz_file, mmap_mode="r")
             stem = npz_file.stem
             parts = stem.split("_")
 
-            cls_name = None
-            for part in parts:
-                canon = _canonicalize_class(part)
-                if canon in ACTION_CLASSES:
-                    cls_name = canon
-                    break
+            cls_name = match_action_class(stem, ACTION_CLASSES) or match_action_class(npz_file.parent.name, ACTION_CLASSES)
 
             if cls_name is None:
                 for part in parts:
@@ -214,7 +211,7 @@ def compute_temporal_coherence_scores(features: dict):
     video_scores = defaultdict(list)
 
     for i, vid_name in enumerate(vid_names):
-        video_id = os.path.splitext(vid_name)[0]
+        video_id = strip_video_ext(vid_name)
         frames_only = frame_embeds[i][1:]
 
         if frames_only.shape[0] < 2:
@@ -236,7 +233,7 @@ def compute_action_consistency_scores(features: dict, centroids, label_dict: dic
     video_to_cls = {}
 
     for i, vid_name in enumerate(vid_names):
-        video_id = os.path.splitext(vid_name)[0]
+        video_id = strip_video_ext(vid_name)
         cls_name = _canonicalize_class(cls_names[i])
         video_to_embeds[video_id].append(seq_embeds[i])
         video_to_cls[video_id] = cls_name
@@ -267,7 +264,7 @@ def build_real_centroids(
     device=DEVICE,
 ):
     real_ds = NpzVideoDataset(real_meshes_dir, filter_classes=ACTION_CLASSES)
-    train_ds, _ = train_test_split(real_ds, train_ratio=0.8, seed=1337)
+    train_ds, _ = train_test_split(real_ds, train_ratio=0.8, seed=int(os.environ.get("SEED", 1337)))
     label_dict = {cls: i for i, cls in enumerate(sorted({it.cls for it in real_ds.items}))}
 
     print(f"Building centroids from {len(train_ds)} real videos across {len(label_dict)} classes...")
@@ -287,7 +284,7 @@ def build_real_centroids(
 
 
 def _norm_name(name: str) -> str:
-    stem = os.path.splitext(os.path.basename(name))[0]
+    stem = strip_video_ext(name)  # splitext would collapse 'Wan2.2_*' to 'Wan2'
     stem = stem.replace("_videos_", "_")
     stem = stem.replace("videos_", "")
     stem = stem.replace("_video_", "_")
@@ -319,17 +316,12 @@ def compute_spearman_correlation(model_scores: dict, human_scores_path: str, hum
             model_values.append(model_by_name[human_name_norm])
             human_values.append(human_data[human_key])
             matched_videos.append((human_name_norm, human_key_name))
-            continue
+        # No fuzzy fallback: matching on shared name suffixes (e.g. "c01") paired
+        # human ratings with the wrong video. Unscored videos are reported, not imputed.
 
-        human_parts = human_name_norm.split("_")
-        for model_name_norm, model_score in model_by_name.items():
-            model_parts = model_name_norm.split("_")
-            if len(model_parts) >= 2 and len(human_parts) >= 2:
-                if model_parts[-2:] == human_parts[-2:] or model_parts[-1] == human_parts[-1]:
-                    model_values.append(model_score)
-                    human_values.append(human_data[human_key])
-                    matched_videos.append((model_name_norm, human_key_name))
-                    break
+    n_missing = sum(1 for k, d in human_scores.items() if human_key in d) - len(matched_videos)
+    if n_missing:
+        print(f"Note: {n_missing} human-rated videos have no {human_key.upper()} score and are excluded.")
 
     if len(model_values) < 2:
         print(f"Warning: Only {len(model_values)} matched videos for {human_key}. Need at least 2.")
@@ -348,15 +340,15 @@ def compute_spearman_correlation(model_scores: dict, human_scores_path: str, hum
 
 
 if __name__ == "__main__":
-    generated_meshes_dir = "/projectnb/ivc-ml/xthomas/RESEARCH/FINALE/video-gen-evals/generated_meshes"
-    real_meshes_dir = "/projectnb/ivc-ml/xthomas/RESEARCH/FINALE/video-gen-evals/meshes_10classes"
-    model_path = "/projectnb/ivc-ml/xthomas/RESEARCH/FINALE/video-gen-evals/model.pt"
-    keypoint_dir = "/projectnb/ivc-ml/xthomas/RESEARCH/FINALE/video-gen-evals/generated_kps"
-    real_kp_dir = "/projectnb/ivc-ml/xthomas/RESEARCH/FINALE/video-gen-evals/SAVE_REAL_ONLY_10_minus1"
-    human_scores_path = "/projectnb/ivc-ml/xthomas/RESEARCH/FINALE/video-gen-evals/human_scores.json"
+    generated_meshes_dir = os.environ.get("GEN_MESHES", "data/generated_meshes_all")
+    real_meshes_dir = os.environ.get("REAL_MESHES", "data/real_meshes_paper")
+    model_path = os.environ.get("MODEL_PATH", "model.pt")
+    keypoint_dir = os.environ.get("GEN_KPS", "data/generated_kps")
+    real_kp_dir = os.environ.get("REAL_KPS", "data/real_kps")
+    human_scores_path = os.environ.get("HUMAN_SCORES", "TAG_final_human_scores.json")
 
     clip_len = 32
-    stride = 8
+    stride = int(os.environ.get("STRIDE", 24))
 
     print("Loading real meshes for stats / AC centroids...")
     if not os.path.isdir(real_meshes_dir):
@@ -365,7 +357,7 @@ if __name__ == "__main__":
         )
 
     real_ds = NpzVideoDataset(real_meshes_dir, filter_classes=ACTION_CLASSES)
-    train_ds, _ = train_test_split(real_ds, train_ratio=0.8, seed=1337)
+    train_ds, _ = train_test_split(real_ds, train_ratio=0.8, seed=int(os.environ.get("SEED", 1337)))
     print(f"Loaded {len(real_ds)} real videos ({len(train_ds)} train) across {sorted(real_ds.classes)}")
 
     print("Computing modality stats from real train set...")
@@ -421,7 +413,7 @@ if __name__ == "__main__":
     features = extract_window_features(
         model=model,
         dataloader=dataloader,
-        save_path="window_features.pt",
+        save_path=os.environ.get("SAVE_FEATURES"),  # optional
     )
 
     print(f"Extracted features for {len(features['seq_embeds'])} windows")
@@ -446,7 +438,7 @@ if __name__ == "__main__":
             entry["tc"] = tc_scores[vid]
         combined_scores[vid] = entry
 
-    json_output_path = "video_scores.json"
+    json_output_path = os.environ.get("OUT_JSON", "video_scores.json")
     with open(json_output_path, "w") as f:
         json.dump(combined_scores, f, indent=2)
 

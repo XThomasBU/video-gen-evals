@@ -1,0 +1,14 @@
+# Environment for DWPose keypoints (ONNX). Separate from the TAG env because onnxruntime-gpu 1.22
+# needs CUDA 12 + cuDNN 9, while torch 2.1 is built for CUDA 11.8.
+#   pip install -r envs/requirements-dwpose.txt
+#   export LD_LIBRARY_PATH=$(python -c "import nvidia.cudnn,nvidia.cublas,os;print(':'.join(os.path.join(os.path.dirname(m.__file__),'lib') for m in (nvidia.cudnn,nvidia.cublas)))"):$LD_LIBRARY_PATH
+# Check: python -c "import onnxruntime as o; print(o.get_available_providers())"  must list CUDAExecutionProvider
+onnxruntime-gpu==1.22.0
+nvidia-cudnn-cu12==9.*
+nvidia-cublas-cu12==12.*
+nvidia-cuda-nvrtc-cu12==12.*
+opencv-python<4.12        # 4.12 wheels declare numpy>=2
+numpy<2                  # DWPose imports torch 2.1, which is built against numpy 1.x
+matplotlib
+tqdm
+torch                    # imported by DWPose's annotator package; CPU build is enough
