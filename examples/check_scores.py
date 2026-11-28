@@ -6,7 +6,7 @@ Compare score.py output on examples/videos with the released model's expected sc
 """
 import json, os, sys
 
-TOL = 1e-3
+TOL = 0.01  # detector outputs can differ slightly across GPUs
 
 
 def main():

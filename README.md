@@ -133,7 +133,7 @@ python score.py examples/videos --dwpose_python /path/to/dwpose-env/bin/python -
 python examples/check_scores.py my_example_scores.json
 ```
 
-The action is inferred from each file name. Scores should match to about 1e-3; larger differences point to a different TokenHMR/DWPose version or setup.
+The action is inferred from each file name. Scores should agree within about 0.01: the person detectors can give slightly different results on different GPUs. Larger differences point to a different TokenHMR/DWPose version or setup.
 
 ### What the bundle contains
 
@@ -227,7 +227,8 @@ The released checkpoint was trained with the defaults of `scripts/reproduce.sh` 
 |---|---|
 | `score.py`, `tag_scorer.py` | scoring CLI and library (bundle loading, AC/TC) |
 | `train.py`, `model.py`, `losses.py`, `utils.py` | training |
-| `eval.py`, `tools/correlation.py` | scoring a checkpoint against human ratings |
+| `eval.py`, `tools/` | scoring checkpoints against human ratings (`correlation.py`, `summarize_runs.py`) |
+| `tests/` | check that the bundle reproduces `eval.py` |
 | `export_model.py` | checkpoint → self-contained `tag_scorer.pt` |
 | `extract_mesh.py`, `modifications/` | TokenHMR mesh extraction and the patches applied to TokenHMR / DWPose |
 | `scripts/` | setup, data download, staging, training-set construction, full reproduction |

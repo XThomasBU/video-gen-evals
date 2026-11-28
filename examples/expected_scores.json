@@ -1,0 +1,27 @@
+{
+  "Hunyuan_v_PushUps_g01_c01": {
+    "action": "PushUps",
+    "ac": 0.4297,
+    "tc": 0.1007
+  },
+  "Opensora_768_v_JumpingJack_g01_c01": {
+    "action": "JumpingJack",
+    "ac": 1.3818,
+    "tc": 0.2381
+  },
+  "RunwayGen4_v_TennisSwing_g01_c01": {
+    "action": "TennisSwing",
+    "ac": 0.3355,
+    "tc": 0.1291
+  },
+  "Wan2p1_v_HulaHoop_g02_c03": {
+    "action": "HulaHoop",
+    "ac": 0.8062,
+    "tc": 0.1573
+  },
+  "Wan2p2_v_WallPushups_g06_c02": {
+    "action": "WallPushups",
+    "ac": 1.5028,
+    "tc": 0.1415
+  }
+}
