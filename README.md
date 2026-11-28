@@ -147,7 +147,7 @@ b["centroids"], b["classes"]   # [10, 256] L2-normalised real-action centroids, 
 b["clip_len"], b["stride"]     # 32, 24
 ```
 
-The statistics and centroids are computed on the real training videos listed in `metadata/real_train_videos.txt` (668 UCF101 videos; `metadata/real_val_videos.txt` lists the 169 validation videos). The code version is the `v1.0` tag of this repository.
+The statistics and centroids are computed on the real training videos listed in `metadata/real_train_videos.txt` (668 UCF101 videos; `metadata/real_val_videos.txt` lists the 169 validation videos). The released model and expected scores correspond to commit `f4f2f2a` of this repository.
 
 ### Evaluation protocol
 
