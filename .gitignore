@@ -35,3 +35,7 @@ __pycache__/
 # README figures
 !assets/
 !assets/**
+
+# Sample videos for checking a setup
+!examples/
+!examples/**

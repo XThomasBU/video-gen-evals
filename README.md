@@ -124,6 +124,41 @@ scores = scorer.score_files([("gen_PushUps_03", "PushUps", "meshes/gen_PushUps_0
 
 `kps/` must contain `gen_PushUps_03/keypoints.npy`. Meshes come from `extract_mesh.py --keep_all`, keypoints from DWPose's `annotator/process_video.py`, both in this repo.
 
+### Checking your setup
+
+`examples/videos/` holds five TAG-Bench videos (one per generator, five different actions), and `examples/expected_scores.json` holds the scores the released model gives them. Score them and compare:
+
+```bash
+python score.py examples/videos --dwpose_python /path/to/dwpose-env/bin/python --out my_example_scores.json
+python examples/check_scores.py my_example_scores.json
+```
+
+The action is inferred from each file name. Scores should match to about 1e-3; larger differences point to a different TokenHMR/DWPose version or setup.
+
+### What the bundle contains
+
+```python
+import torch
+b = torch.load("release/tag_scorer.pt", map_location="cpu")
+b["model_kwargs"]          # model configuration (HumanActionScorer)
+b["state_dict"]            # weights
+b["stats"]                 # mean/std per feature for raw values (*_raw_*) and frame differences (*_diff_*)
+b["centroids"], b["classes"]   # [10, 256] L2-normalised real-action centroids, row i = classes[i]
+b["clip_len"], b["stride"]     # 32, 24
+```
+
+The statistics and centroids are computed on the real training videos listed in `metadata/real_train_videos.txt` (668 UCF101 videos; `metadata/real_val_videos.txt` lists the 169 validation videos). The code version is the `v1.0` tag of this repository.
+
+### Evaluation protocol
+
+- **Frames:** every frame at the video's native frame rate; no resampling or frame cap.
+- **Per-frame features:** TokenHMR on the most confident person (SMPL pose, global orientation, shape and ViT features) and DWPose keypoints (18 body + 2×21 hand points), plus frame-to-frame differences of each, z-normalised with the bundle statistics.
+- **Missing detections:** frames without a detected person get no mesh, and keypoint frames without a complete body and both hands are skipped; both sequences are windowed by row index. A video with no detections gets an error instead of a score.
+- **Windows:** 32 frames with stride 24 (8-frame overlap). A video shorter than 32 frames gets one window, padded by repeating its nearest frame.
+- **AC (S_cons):** L2 distance between the L2-normalised mean of the video's window embeddings and the centroid of its action class.
+- **TC (S_temp):** mean distance between consecutive per-frame embeddings within a window, averaged over the video's windows.
+- Both are distances, so lower is better; correlations with human ratings are computed on the negated scores.
+
 ## Setup
 
 **Environments.** Two Python 3.10 environments are needed, because DWPose's onnxruntime-gpu needs CUDA 12 / cuDNN 9 while TokenHMR uses torch 2.1 + CUDA 11.8.
@@ -197,7 +232,8 @@ The released checkpoint was trained with the defaults of `scripts/reproduce.sh` 
 | `extract_mesh.py`, `modifications/` | TokenHMR mesh extraction and the patches applied to TokenHMR / DWPose |
 | `scripts/` | setup, data download, staging, training-set construction, full reproduction |
 | `jobs/` | SGE array-job versions of the pipeline steps |
-| `metadata/` | class list, human-score-name ↔ TAG-Bench file map, TAG-Bench seed clips |
+| `metadata/` | class list, human-score-name ↔ TAG-Bench file map, TAG-Bench seed clips, real train/val video lists |
+| `examples/` | five TAG-Bench videos with the released model's expected scores |
 | `envs/` | pinned requirements for the two environments |
 
 ## Citation
