@@ -42,8 +42,7 @@ def strip_video_ext(name: str) -> str:
 
 def resolve_feature_path(root: str, cls_name: str, vid_stem: str, fname: str) -> str:
     """Per-video feature file under either layout: <root>/<vid>/<fname> (flat, used for generated
-    videos) or <root>/<cls>/<vid>/<fname> (per-class, used for real videos). Whichever exists wins;
-    replaces the old heuristic of checking whether the folder name contained 'generated_kps'."""
+    videos) or <root>/<cls>/<vid>/<fname> (per-class, used for real videos). Whichever exists wins."""
     flat = os.path.join(root, vid_stem, fname)
     return flat if os.path.exists(flat) else os.path.join(root, cls_name, vid_stem, fname)
 
@@ -1179,9 +1178,7 @@ def get_human_corr(
         """Compute correlations between model scores and human scores."""
         model_by_name = {_norm_name(k): v for k, v in model_scores_dict.items()}
 
-        # Exact name matches only. Videos without a model score (e.g. dropped by the
-        # single-person filter) are excluded rather than imputed with a class mean,
-        # which would inflate the correlation.
+        # Exact name matches only; videos without a model score are excluded.
         model_values = []
         human_values = []
 

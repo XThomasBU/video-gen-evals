@@ -316,8 +316,7 @@ def compute_spearman_correlation(model_scores: dict, human_scores_path: str, hum
             model_values.append(model_by_name[human_name_norm])
             human_values.append(human_data[human_key])
             matched_videos.append((human_name_norm, human_key_name))
-        # No fuzzy fallback: matching on shared name suffixes (e.g. "c01") paired
-        # human ratings with the wrong video. Unscored videos are reported, not imputed.
+        # Exact name matches only; human-rated videos without a model score are reported below.
 
     n_missing = sum(1 for k, d in human_scores.items() if human_key in d) - len(matched_videos)
     if n_missing:

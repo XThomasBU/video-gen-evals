@@ -24,7 +24,7 @@ for CLS in $(cat metadata/classes.txt); do
   $PY extract_mesh.py --keep_all --action $CLS --input_dir data/gen_videos --out_root data/generated_meshes_all --log_dir data/logs_gen_all
 done
 
-# 4. training set: drop videos with >1 person in more than 30% of frames (gives the paper's ~930 of 1,279)
+# 4. training set: drop videos with >1 person in more than 30% of frames
 #    and the UCF clips whose first frame seeded TAG-Bench
 $PY scripts/build_real_subset.py data/real_meshes_all data/real_meshes_paper --max_multi_frac 0.3
 

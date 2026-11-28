@@ -1,10 +1,10 @@
 """Build a symlinked real-mesh training set from keep-all meshes (which store per-frame n_persons).
-Paper rule (Sec 5.1/App C.2): discard a video if ANY frame has >1 person; exclude UCF clips whose
-first frame seeded TAG-Bench. Usage: build_real_subset.py SRC DST [--keep_seeds] [--max_multi_frac F]"""
+Drops multi-person videos (more than --max_multi_frac of frames with >1 person) and the UCF clips
+whose first frame seeded TAG-Bench. Usage: build_real_subset.py SRC DST [--keep_seeds] [--max_multi_frac F]"""
 import os, sys, json, glob, argparse, numpy as np
 ap = argparse.ArgumentParser(); ap.add_argument("src"); ap.add_argument("dst")
 ap.add_argument("--keep_seeds", action="store_true")
-ap.add_argument("--max_multi_frac", type=float, default=0.0, help="allowed fraction of frames with >1 person (paper: 0)")
+ap.add_argument("--max_multi_frac", type=float, default=0.0, help="allowed fraction of frames with >1 person")
 a = ap.parse_args()
 seeds = set(json.load(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "metadata", "tagbench_seed_clips.json"))))
 kept = dropped_multi = dropped_seed = empty = 0; per = {}

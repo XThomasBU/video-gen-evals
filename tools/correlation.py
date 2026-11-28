@@ -1,5 +1,5 @@
-"""Spearman between eval.py's video_scores.json and human scores using EXACT name matches only
-(no fuzzy/class-mean fallback). Sign-inverted like eval.py: scores are distances (lower = better)."""
+"""Spearman between eval.py's video_scores.json and human scores using exact name matches.
+Sign-inverted like eval.py: scores are distances (lower = better)."""
 import json, os, sys, collections
 from scipy.stats import spearmanr
 scores = json.load(open(sys.argv[1])); human = json.load(open(sys.argv[2]))

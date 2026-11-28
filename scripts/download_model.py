@@ -28,8 +28,6 @@ def main():
     if os.path.exists(a.out) and sha256(a.out) == SHA256:
         print(f"{a.out} already present and verified")
         return
-    if a.url.startswith("<"):
-        sys.exit("DRIVE_URL is not set yet in scripts/download_model.py (or pass --url)")
     import gdown
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
     m = re.search(r"/d/([\w-]+)|[?&]id=([\w-]+)", a.url)  # file id from any Drive share-link form

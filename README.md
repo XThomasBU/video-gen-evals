@@ -91,7 +91,7 @@ Two scores per video, both distances where **lower is better**:
 
 Supported actions (the 10 UCF101 training classes): BodyWeightSquats, HulaHoop, JumpingJack, PullUps, PushUps, Shotput, SoccerJuggling, TennisSwing, ThrowDiscus, WallPushups.
 
-The scoring bundle `tag_scorer.pt` (129 MB) contains the model, the feature-normalisation statistics and the class centroids, so scoring needs no training data. Download it from Google Drive into `release/` (the script checks the SHA-256):
+The scoring bundle `tag_scorer.pt` (129 MB) contains the model, the feature-normalisation statistics and the class centroids, so scoring needs no training data. Download it from [Google Drive](https://drive.google.com/file/d/190GHeBRdS2CLlrsWSJWNtIiQQrd6gC0D/view?usp=sharing) into `release/`, or run the script below, which also checks the SHA-256:
 
 ```bash
 python scripts/download_model.py
@@ -166,7 +166,7 @@ PY=/path/to/tag-env/bin/python DWPOSE_PY=/path/to/dwpose-env/bin/python bash scr
    - `extract_mesh.py --keep_all` runs TokenHMR on the most confident person in every frame and stores per-frame person counts.
    - No video is dropped, so all 300 benchmark videos get scores.
 4. **Training set** (`scripts/build_real_subset.py --max_multi_frac 0.3`):
-   - Drops real videos with more than one person in over 30% of frames, which reproduces the paper's 930 of 1,279.
+   - Drops multi-person real videos (more than one person in over 30% of frames).
    - Drops the UCF clips whose first frame seeded TAG-Bench (`metadata/tagbench_seed_clips.json`), leaving 837.
 5. **Training:** `train.py` with the paper settings as defaults; the final epoch is the released checkpoint:
    - 32-frame windows with an 8-frame overlap (stride 24)
